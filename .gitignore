@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+# dados, caches, pesos e saidas
+*.pt
+*.pth
+*.onnx
+*.engine
+*.npy
+runs/
+checkpoints*/
