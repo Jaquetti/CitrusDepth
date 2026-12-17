@@ -175,6 +175,10 @@ for f in tests/*.py; do python "$f"; done
 
 The paper is under review; the citation will be added here.
 
+## License
+
+[MIT](LICENSE). Depth Anything 3, the baselines and the CitrusFarm dataset keep their own licenses.
+
 ## Acknowledgements
 
 This work was developed at LABIC (UTFPR), whose servers were used for training and evaluation.
