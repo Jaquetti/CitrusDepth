@@ -15,6 +15,75 @@ ONNX for embedded deployment (Jetson).
 > The data come from the public CitrusFarm dataset (Teng et al., 2023, *Multimodal Dataset for Localization, Mapping
 > and Crop Monitoring in Citrus Tree Farms*), which is not redistributed here. No checkpoints are included.
 
+## Results
+
+Numbers from the master's dissertation (UTFPR, 2026). All models were evaluated with the same code against the
+projected LiDAR, on 1,000 frames of the test partition (Field One of CitrusFarm, the same field as the training
+data) and 1,000 frames of out-of-split bags (sequence 06, Field Three, a denser field of the same farm that was not
+used in training). The reference models were used as released, without adaptation to the orchard.
+
+**Absolute metric depth** (`--align none`, test partition):
+
+| Model | Params | AbsRel ↓ | SqRel ↓ | RMSE (m) ↓ | RMSElog ↓ | SILog ↓ | δ1 ↑ | δ2 ↑ | δ3 ↑ |
+|---|---|---|---|---|---|---|---|---|---|
+| **CitrusDepth-S** | 5.66M | 0.2033 | **1.2969** | **6.1534** | **0.3368** | **33.07** | 0.7129 | **0.8955** | **0.9428** |
+| **CitrusDepth-M** | 9.91M | **0.2003** | 1.3143 | 6.3085 | 0.3394 | 33.29 | **0.7159** | 0.8943 | 0.9420 |
+| DepthPro | | 0.8042 | 73.398 | 10.981 | 1.0684 | 46.41 | 0.0494 | 0.1306 | 0.2900 |
+| DA3 Metric Large (teacher) | | 1.3524 | 10.269 | 8.8358 | 0.8609 | 43.95 | 0.0863 | 0.1973 | 0.3498 |
+| ZoeDepth-NK | | 6.3048 | 134.52 | 23.277 | 1.9392 | 57.71 | 0.0210 | 0.0456 | 0.0653 |
+| DA-V2 Metric Small | | 7.9738 | 238.29 | 32.815 | 2.1427 | 54.14 | 0.0219 | 0.0394 | 0.0535 |
+| DA-V2 Metric Large | | 9.3382 | 320.87 | 38.996 | 2.2894 | 50.67 | 0.0129 | 0.0260 | 0.0387 |
+
+**Another field** (`--align none`):
+
+| Model | AbsRel, test partition | AbsRel, other field | δ1, test partition | δ1, other field |
+|---|---|---|---|---|
+| **CitrusDepth-S** | **0.2033** | **0.2001** | **0.7129** | **0.6375** |
+| DepthPro | 0.8042 | 0.6183 | 0.0494 | 0.0075 |
+| DA3 Metric Large | 1.3524 | 1.2777 | 0.0863 | 0.0630 |
+
+The metric scale holds in the other field. With per-frame median scale alignment, which leaves only the error in
+geometry, CitrusDepth-S beats its teacher on the test partition (AbsRel 0.1912 against 0.2323) but not on the other
+field (0.2123 against 0.1895).
+
+**Predictions of the final model** (CitrusDepth-S) on the best, median and worst test frames. Prediction and LiDAR
+share the color scale of each row, in metres:
+
+![Qualitative results](docs/images/qualitative_final.jpg)
+
+The LiDAR has no returns from the sky, so the depth model places it at a finite distance (about 8 to 11 m in these
+frames); the traversability head below identifies those pixels.
+
+**Point clouds** from the predicted depth and the camera intrinsics, without any alignment (LiDAR in red):
+
+<img src="docs/images/nuvens.jpg" alt="Point clouds" width="70%">
+
+**Traversability head** (sky, ground, canopy) trained on the frozen depth model, in mIoU against the masks of the
+labeling model:
+
+| | Validation | Test partition | Other field |
+|---|---|---|---|
+| Positional prior | 0.7455 | – | 0.6698 |
+| ImageNet trunk | 0.6742 | – | 0.6735 |
+| Depth encoder, random decoder | 0.8033 | – | 0.7604 |
+| **Depth trunk (proposed)** | **0.9751** | **0.9692** | **0.9547** |
+
+![Segmentation](docs/images/qualitative_seg.jpg)
+
+**Embedded inference** on a Jetson AGX Xavier (TensorRT, FP16, one image at a time):
+
+| Configuration | GPU time | FPS | Memory |
+|---|---|---|---|
+| CitrusDepth-S, 1280×720, depth only | 56.25 ms | 17.57 | 135 MiB |
+| CitrusDepth-S, 1280×720, + head without normalization (adopted) | 60.27 ms | 16.38 | 153 MiB |
+| CitrusDepth-S, 640×360, + head with normalization | 17.29 ms | 57.76 | 51 MiB |
+| CitrusDepth-M, 1280×720, depth only | 61.81 ms | 15.99 | 170 MiB |
+
+Both models run above the ~10 Hz of the dataset cameras at 1280×720. The model is metric only at the training
+resolution: at 640×360 the depths are scaled by about 1.64 and, even after correcting that constant, accuracy drops.
+
+Images over the CitrusFarm dataset (Teng et al., 2023).
+
 ## Repository layout
 
 ```
@@ -158,10 +227,10 @@ The encoder is any timm backbone with `features_only`; the decoder is fixed: a U
 convolutions, GroupNorm and SiLU, a light ASPP at 1/32 and a head that predicts log-depth (`depth_m = exp(output)`).
 BatchNorm exists only in the encoder and stays frozen during training.
 
-| `--encoder` | encoder | decoder | total |
-|---|---|---|---|
-| `mobilenetv3_large_100` | 2.97M | 2.69M | 5.66M |
-| `mobilenetv4_conv_medium` | 7.20M | 2.71M | 9.91M |
+| Model | `--encoder` | encoder | decoder | total |
+|---|---|---|---|---|
+| CitrusDepth-S | `mobilenetv3_large_100` | 2.97M | 2.69M | 5.66M |
+| CitrusDepth-M | `mobilenetv4_conv_medium` | 7.20M | 2.71M | 9.91M |
 
 ## Tests
 
